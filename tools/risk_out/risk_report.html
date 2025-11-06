@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Risk Analysis</title>
+<style>body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#222;padding:20px} .card{background:#f7f7f7;padding:12px;border-radius:8px;margin-bottom:12px} h1{color:#333}</style>
+</head><body>
+<h1>Risk Analysis</h1>
+<p>Generated: 2025-11-06T06:35:28.723919 UTC</p>
+<div class="card">
+<h2>Risk Scores</h2><ul>
+<li><strong>Brute-force time (typical password, 40.0 bits)</strong>: score 5 (est. 1142.47 years to brute) </li>
+<li><strong>Brute-force time (strong password, 80 bits)</strong>: score 5 (est. 1256154276291608.50 years to brute) </li>
+<li><strong>Master key theft if attacker has disk access</strong>: score 10 </li>
+<li><strong>MITM / session hijack risk on public Wi-Fi</strong>: score 20 </li>
+<li><strong>Malware-based exfiltration risk (proxy via compromised Wi-Fi)</strong>: score 24 </li>
+</ul>
+</div>
+<div class="card"><h2>Bar chart</h2>
+<img src="risk_barchart.png" style="max-width:100%"></div>
+<div class="card"><h2>Recommendations</h2>
+<ul>
+<li>Use a strong password (>= 80 bits entropy) or a passphrase, and high PBKDF2 iteration count or an adaptive KDF (argon2).</li>
+<li>Do NOT store master keys unencrypted; protect them with a key derived from the user password.</li>
+<li>Avoid using public Wi-Fi without a VPN; consider multi-factor authentication and endpoint protection.</li>
+<li>Keep backups in encrypted form and consider rotating recovery tokens.</li>
+</ul></div>
+</body></html>

@@ -234,3 +234,119 @@ Jika Anda setuju, saya bisa langsung membuat PR-style patch untuk langkah 1 (int
 ---
 
 Dokumen dibuat pada: 2025-11-06
+ 
+---
+
+## Contoh kode nyata dari aplikasi (potongan dan penjelasan)
+
+Di bawah ini beberapa potongan kode nyata yang menunjukkan konsep PBO yang diterapkan di proyek. Untuk tiap potongan saya jelaskan "kenapa dipakai" dan "jika tidak dipakai (trade-off)".
+
+1) `CryptoService.encryptFile` — enkapsulasi + resource management
+
+```java
+// dari src/main/java/id/juman/core/CryptoService.java
+public static void encryptFile(File in, File out, SecretKey key) throws Exception {
+    byte[] iv = new byte[IV_LENGTH]; RNG.nextBytes(iv);
+    Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+    GCMParameterSpec gcm = new GCMParameterSpec(TAG_LENGTH, iv);
+    cipher.init(Cipher.ENCRYPT_MODE, key, gcm);
+    try (FileOutputStream fos = new FileOutputStream(out);
+         FileInputStream fis = new FileInputStream(in);
+         CipherOutputStream cos = new CipherOutputStream(fos, cipher)) {
+        fos.write(iv); // write iv first
+        byte[] buf = new byte[4096]; int r;
+        while ((r = fis.read(buf)) != -1) cos.write(buf, 0, r);
+    }
+}
+```
+
+Kenapa dipakai:
+- Enkapsulasi detail kriptografi (IV, cipher init, tag) di satu kelas.
+- try-with-resources memastikan streams ditutup otomatis (resource management).
+
+Jika tidak dipakai (trade-off):
+- Caller harus mengurus detail enkripsi dan penutupan stream → duplikasi kode dan potensi kebocoran resource/security.
+
+2) `FileManager.storeEncrypted` — abstraksi operasi penyimpanan dan komposisi
+
+```java
+// dari src/main/java/id/juman/core/FileManager.java
+public String storeEncrypted(File input, SecretKey key) throws Exception {
+    String id = UUID.randomUUID().toString();
+    String orig = input.getName().replaceAll("[^A-Za-z0-9._-]", "_");
+    File out = storageDir.resolve(id + "__" + orig + ".jmn").toFile();
+    CryptoService.encryptFile(input, out, key);
+    try { Files.deleteIfExists(input.toPath()); } catch (Exception e) {}
+    return out.getName();
+}
+```
+
+Kenapa dipakai:
+- Abstraksi "storeEncrypted" membuat caller (controller) cukup memanggil satu method tanpa detail I/O.
+- Komposisi: `FileManager` memanggil `CryptoService` (has-a), memisahkan tanggung jawab.
+
+Jika tidak dipakai:
+- UI/controller harus menggabungkan logika enkripsi + penulisan file, mengurangi reusability dan testability.
+
+3) `AuthManager.pbkdf2` dan `setPassword` — enkapsulasi logika autentikasi
+
+```java
+// dari src/main/java/id/juman/core/AuthManager.java
+private byte[] pbkdf2(char[] password, byte[] salt) throws Exception {
+    SecretKeyFactory skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+    KeySpec spec = new PBEKeySpec(password, salt, 65536, 256);
+    return skf.generateSecret(spec).getEncoded();
+}
+
+public void setPassword(String pwd) throws Exception {
+    byte[] salt = new byte[16]; rng.nextBytes(salt);
+    byte[] hash = pbkdf2(pwd.toCharArray(), salt);
+    passwordSalt = Base64.getEncoder().encodeToString(salt);
+    passwordHash = Base64.getEncoder().encodeToString(hash);
+    passwordChanged = true;
+    // persist to config
+    Properties p = new Properties();
+    p.setProperty("username", username);
+    p.setProperty("passwordChanged", String.valueOf(passwordChanged));
+    p.setProperty("passwordHash", passwordHash);
+    p.setProperty("passwordSalt", passwordSalt);
+    try (OutputStream os = Files.newOutputStream(configFile, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) { p.store(os, "JuMan config"); }
+}
+```
+
+Kenapa dipakai:
+- Enkapsulasi logika hash dan persistensi di `AuthManager` menjaga controller tetap sederhana dan meningkatkan keamanan (PBKDF2 dipakai di satu tempat).
+
+Jika tidak dipakai:
+- Logic hashing/IO tersebar di beberapa tempat → risiko implementasi yang tidak konsisten.
+
+4) `MainController.initialize` & penggunaan service — komposisi dan separation of concerns
+
+```java
+// dari src/main/java/id/juman/ui/MainController.java
+public void initialize() {
+    try {
+        Path data = AuthManager.getInstance().getDataDir();
+        fileManager = new FileManager(data);
+        backupService = new BackupService(data);
+        masterKey = AuthManager.getInstance().getMasterKey();
+        infoLabel.setText("Storage: " + data.toAbsolutePath().toString());
+        refreshList();
+    } catch (Exception e){ infoLabel.setText("Init error: " + e.getMessage()); }
+}
+```
+
+Kenapa dipakai:
+- Controller bertindak sebagai orchestrator (SoC) — membuat instance service dan memanggil method-level tinggi (storeEncrypted, createEncryptedBackup) daripada mengimplementasikan logika sendiri.
+
+Jika tidak dipakai:
+- Controller akan bercampur dengan logika bisnis (I/O/crypto), menyulitkan testing dan pemeliharaan.
+
+---
+
+Jika Anda mau, saya bisa juga:
+- Menambahkan bagian kecil di `docs/PBO.md` yang menunjukkan saran refactor (mis. menambahkan `ICryptoService` dan menggunakan constructor injection pada `MainController`) dan membuat patch contoh.
+- Atau langsung menerapkan refactor contoh (interface + satu controller) dan menambahkan unit test.
+
+Dokumen diperbarui: 2025-11-06
+

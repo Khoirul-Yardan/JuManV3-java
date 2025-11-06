@@ -115,30 +115,59 @@ def plot_risks(risks, out_png):
     return out_png
 
 
-def generate_html(risks, out_png, out_html):
+def generate_html(risks, out_png, out_html, lang='en'):
     out_html.parent.mkdir(parents=True, exist_ok=True)
     lines = []
+    if lang == 'id':
+        title = 'Analisis Risiko'
+        generated_label = 'Dibuat'
+        scores_label = 'Skor Risiko'
+        chart_label = 'Diagram Batang'
+        rec_title = 'Rekomendasi'
+        recs = [
+            'Gunakan kata sandi kuat (>= 80 bit entropi) atau passphrase, dan tinggikan iterasi PBKDF2 atau ganti ke KDF adaptif (argon2).',
+            'JANGAN simpan master key dalam bentuk teks; lindungi dengan key yang diturunkan dari kata sandi pengguna.',
+            'Hindari Wi‑Fi publik tanpa VPN; pertimbangkan multi-factor authentication dan proteksi endpoint.',
+            'Simpan backup dalam bentuk terenkripsi dan pertimbangkan rotasi token recovery.'
+        ]
+    else:
+        title = 'Risk Analysis'
+        generated_label = 'Generated'
+        scores_label = 'Risk Scores'
+        chart_label = 'Bar chart'
+        rec_title = 'Recommendations'
+        recs = [
+            'Use a strong password (>= 80 bits entropy) or a passphrase, and high PBKDF2 iteration count or an adaptive KDF (argon2).',
+            'Do NOT store master keys unencrypted; protect them with a key derived from the user password.',
+            'Avoid using public Wi-Fi without a VPN; consider multi-factor authentication and endpoint protection.',
+            'Keep backups in encrypted form and consider rotating recovery tokens.'
+        ]
+
     lines.append('<!doctype html>')
-    lines.append('<html><head><meta charset="utf-8"><title>Risk Analysis</title>')
+    lines.append(f'<html><head><meta charset="utf-8"><title>{title}</title>')
     lines.append('<style>body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#222;padding:20px} .card{background:#f7f7f7;padding:12px;border-radius:8px;margin-bottom:12px} h1{color:#333}</style>')
     lines.append('</head><body>')
-    lines.append('<h1>Risk Analysis</h1>')
-    lines.append(f'<p>Generated: {datetime.datetime.utcnow().isoformat()} UTC</p>')
+    lines.append(f'<h1>{title}</h1>')
+    lines.append(f'<p>{generated_label}: {datetime.datetime.utcnow().isoformat()} UTC</p>')
     lines.append('<div class="card">')
-    lines.append('<h2>Risk Scores</h2><ul>')
+    lines.append(f'<h2>{scores_label}</h2><ul>')
     for k, v in risks.items():
-        lines.append(f'<li><strong>{v["desc"]}</strong>: score {v["score"]} ' + (f'(est. {v["years"]:.2f} years to brute) ' if v.get('years') else '') + '</li>')
+        years_text = ''
+        if v.get('years'):
+            if lang == 'id':
+                years_text = f'(estimasi {v["years"]:.2f} tahun untuk brute) '
+            else:
+                years_text = f'(est. {v["years"]:.2f} years to brute) '
+        lines.append(f'<li><strong>{v["desc"]}</strong>: score {v["score"]} ' + years_text + '</li>')
     lines.append('</ul>')
     lines.append('</div>')
     if out_png and out_png.exists():
-        lines.append('<div class="card"><h2>Bar chart</h2>')
+        lines.append(f'<div class="card"><h2>{chart_label}</h2>')
         lines.append(f'<img src="{out_png.name}" style="max-width:100%"></div>')
-    lines.append('<div class="card"><h2>Recommendations</h2>')
+    lines.append(f'<div class="card"><h2>{rec_title}</h2>')
     lines.append('<ul>')
-    lines.append('<li>Use a strong password (>= 80 bits entropy) or a passphrase, and high PBKDF2 iteration count or an adaptive KDF (argon2).</li>')
-    lines.append('<li>Do NOT store master keys unencrypted; protect them with a key derived from the user password.</li>')
-    lines.append('<li>Avoid using public Wi-Fi without a VPN; consider multi-factor authentication and endpoint protection.</li>')
-    lines.append('<li>Keep backups in encrypted form and consider rotating recovery tokens.</li>')
+    for r in recs:
+        lines.append(f'<li>{r}</li>')
     lines.append('</ul></div>')
     lines.append('</body></html>')
     with open(out_html, 'w', encoding='utf-8') as f:
@@ -156,17 +185,37 @@ def main():
     p.add_argument('--pbkdf2-iters', type=int, default=65536, help='PBKDF2 iteration count')
     p.add_argument('--attacker-disk-access', choices=['yes','no'], default='no')
     p.add_argument('--wifi-risk', type=float, default=0.2, help='Estimated probability (0-1) of compromise on public Wi-Fi')
+    p.add_argument('--lang', choices=['en','id'], default='en', help='Output language: en (English) or id (Bahasa Indonesia)')
     p.add_argument('--output', default='risk_out')
     args = p.parse_args()
 
     attacker_disk = args.attacker_disk_access == 'yes'
     risks = compute_risks(args.password_entropy, args.hash_rate, args.pbkdf2_iters, attacker_disk, args.wifi_risk)
+    # localize descriptions if requested
+    def localize_risks(risks_map, lang, entropy_bits):
+        if lang == 'id':
+            mapping = {
+                'brute_password_typical': f'Waktu brute-force (kata sandi tipikal, {entropy_bits} bit)',
+                'brute_password_strong': 'Waktu brute-force (kata sandi kuat, 80 bit)',
+                'key_theft_disk': 'Pencurian master key jika penyerang memiliki akses disk',
+                'public_wifi_mitm': 'Risiko MITM / pembajakan sesi pada Wi‑Fi publik',
+                'malware_exfiltration': 'Risiko eksfiltrasi oleh malware (via Wi‑Fi terkompromi)'
+            }
+            for k, v in risks_map.items():
+                if k in mapping:
+                    v['desc'] = mapping[k]
+        return risks_map
+
+    risks = localize_risks(risks, args.lang, args.password_entropy)
     out_dir = Path(args.output)
     png = out_dir / 'risk_barchart.png'
     gp = plot_risks(risks, png)
     out_html = out_dir / 'risk_report.html'
-    generate_html(risks, gp, out_html)
-    print('Risk report generated at', out_html)
+    generate_html(risks, gp, out_html, lang=args.lang)
+    if args.lang == 'id':
+        print('Laporan risiko dibuat di', out_html)
+    else:
+        print('Risk report generated at', out_html)
 
 
 if __name__ == '__main__':
